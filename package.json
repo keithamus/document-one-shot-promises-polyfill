@@ -1,0 +1,49 @@
+{
+  "name": "document-one-shot-promises-polyfill",
+  "version": "0.0.0-development",
+  "description": "This polyfills the proposed HTML `document.parsed`, `document.contentLoaded` and `document.loaded` promises.",
+  "homepage": "https://github.com/keithamus/document-one-shot-promises-polyfill#readme",
+  "bugs": {
+    "url": "https://github.com/keithamus/document-one-shot-promises-polyfill/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/keithamus/document-one-shot-promises-polyfill.git"
+  },
+  "license": "MIT",
+  "author": "Keith Cirkel (https://keithcirkel.co.uk)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./document-promises.d.ts",
+      "import": "./index.js",
+      "browser": "./document-promises.min.js",
+      "require": "./document-promises.min.js"
+    },
+    "./fn": {
+      "types": "./index-fn.d.ts",
+      "import": "./document-promises.js"
+    }
+  },
+  "main": "index.js",
+  "types": "document-promises.d.ts",
+  "typesVersions": {
+    "*": {
+      "fn": [
+        "./index-fn.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "*.d.ts",
+    "*.js"
+  ],
+  "scripts": {
+    "minify": "esbuild --bundle --minify index.js > document-promises.min.js",
+    "prepublishOnly": "npm run minify",
+    "test": "npm run minify"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

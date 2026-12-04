@@ -1,0 +1,157 @@
+<!doctype html>
+<title>RUNNING</title>
+<pre id="status"></pre>
+<script src="document-promises.min.js"></script>
+<script>
+  const names = ["parsed", "contentLoaded", "loaded"];
+  const failures = [];
+  const pending = new Set();
+  const tracked = [];
+  const status = document.getElementById("status");
+  const render = (done = false) => {
+    const lines = failures.length
+      ? ["FAIL", ...failures]
+      : done
+        ? [`PASS (${tracked.length} checks)`]
+        : [];
+    status.textContent = lines
+      .concat(pending.size ? ["pending:", ...pending] : [])
+      .join("\n");
+  };
+  const assert = (ok, message) => {
+    if (!ok) failures.push(message);
+    render();
+  };
+  const track = (label, promise) => {
+    pending.add(label);
+    render();
+    tracked.push(
+      promise.then(
+        () => (pending.delete(label), render()),
+        (error) => (pending.delete(label), assert(false, `${label}: ${error}`)),
+      ),
+    );
+  };
+  const getters = Object.fromEntries(
+    names.map((name) => [
+      name,
+      Object.getOwnPropertyDescriptor(Document.prototype, name).get,
+    ]),
+  );
+
+  const watch = (
+    label,
+    read,
+    targetDocument,
+    seen,
+    { beforeDOMContentLoaded = false, beforeComplete = false } = {},
+  ) => {
+    for (const name of names) {
+      const resolved = new Promise((resolve) => {
+        const promise = read(name);
+        if (typeof promise?.then !== "function")
+          throw new TypeError(`${name} is not a promise`);
+        resolve(promise);
+      });
+      track(
+        `${label} ${name}`,
+        resolved.then((result) => {
+          assert(
+            result === undefined,
+            `${label}: ${name} resolved with ${result}`,
+          );
+          const early =
+            name === "parsed"
+              ? targetDocument.readyState === "loading"
+              : name === "contentLoaded"
+                ? !seen.DOMContentLoaded
+                : !seen.load;
+          assert(!early, `${label}: ${name} resolved early`);
+          const late =
+            (name === "parsed" &&
+              beforeDOMContentLoaded &&
+              seen.DOMContentLoaded) ||
+            (name === "contentLoaded" &&
+              beforeComplete &&
+              targetDocument.readyState === "complete");
+          assert(!late, `${label}: ${name} resolved late`);
+        }),
+      );
+    }
+  };
+  Object.assign(window, { watch, assert, getters });
+
+  const seen = { DOMContentLoaded: false, load: false };
+  document.addEventListener(
+    "DOMContentLoaded",
+    (event) => event.isTrusted && (seen.DOMContentLoaded = true),
+  );
+  addEventListener("load", (event) => event.isTrusted && (seen.load = true));
+
+  watch("early", (name) => document[name], document, seen, {
+    beforeDOMContentLoaded: true,
+    beforeComplete: true,
+  });
+  document.dispatchEvent(new Event("DOMContentLoaded"));
+  dispatchEvent(new Event("load"));
+
+  try {
+    getters.parsed.call({});
+    assert(false, "getter accepted a non-Document");
+  } catch (error) {
+    assert(error instanceof TypeError, "getter threw a non-TypeError");
+  }
+  for (const name of names) {
+    assert(
+      Document.prototype[Symbol.unscopables][name] === true,
+      `${name} not unscopable`,
+    );
+  }
+
+  const parsedDocument = new DOMParser().parseFromString("", "text/html");
+  track(
+    "DOMParser document",
+    Promise.all(names.map((name) => parsedDocument[name])),
+  );
+
+  const points = [
+    "loading",
+    "readystatechange:interactive",
+    "module",
+    "DOMContentLoaded",
+    "readystatechange:complete",
+    "load",
+  ];
+  let frameCount = 0;
+  for (const applyAt of ["loading", "module", "DOMContentLoaded", "load"]) {
+    for (const readAt of points
+      .slice(points.indexOf(applyAt))
+      .filter((point) => point !== "loading")) {
+      const frame = document.createElement("iframe");
+      frame.src = `test-frame.html?apply=${applyAt}&read=${readAt}`;
+      frame.addEventListener("load", () => {
+        const frameDocument = frame.contentDocument;
+        watch(
+          `apply=${applyAt} read=${readAt} parent read after load`,
+          (name) => getters[name].call(frameDocument),
+          frameDocument,
+          frame.contentWindow.seen,
+        );
+      });
+      document.documentElement.append(frame);
+      frameCount++;
+    }
+  }
+
+  addEventListener("load", async () => {
+    const parentChecks = 4;
+    const checksPerFrame = 9;
+    assert(
+      tracked.length === parentChecks + checksPerFrame * frameCount,
+      `expected ${parentChecks + checksPerFrame * frameCount} checks, registered ${tracked.length}`,
+    );
+    await Promise.all(tracked);
+    document.title = failures.length ? "FAIL" : "PASS";
+    render(true);
+  });
+</script>

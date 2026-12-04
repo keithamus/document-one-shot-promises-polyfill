@@ -1,0 +1,48 @@
+<!doctype html>
+<script>
+  const params = new URLSearchParams(location.search);
+  const applyAt = params.get("apply");
+  const readAt = params.get("read");
+  const label = `apply=${applyAt} read=${readAt}`;
+  var seen = { DOMContentLoaded: false, load: false };
+
+  let read = false;
+  const point = (at) => {
+    if (at === applyAt) window.applyPolyfill();
+    if (at !== readAt) return;
+    parent.watch(label, (name) => document[name], document, seen, {
+      beforeDOMContentLoaded:
+        readAt === "readystatechange:interactive" || readAt === "module",
+      beforeComplete: !["readystatechange:complete", "load"].includes(readAt),
+    });
+    read = true;
+  };
+  document.addEventListener("readystatechange", () =>
+    point(`readystatechange:${document.readyState}`),
+  );
+  document.addEventListener("DOMContentLoaded", () => {
+    seen.DOMContentLoaded = true;
+    parent.watch(
+      `${label} parent read at DOMContentLoaded`,
+      (name) => parent.getters[name].call(document),
+      document,
+      seen,
+      {
+        beforeComplete: true,
+      },
+    );
+    point("DOMContentLoaded");
+  });
+  addEventListener("load", () => {
+    seen.load = true;
+    point("load");
+  });
+  if (applyAt === "loading")
+    document.write('<script src="document-promises.min.js"><\/script>');
+</script>
+<script type="module">
+  import { apply } from "./document-promises.js";
+  window.applyPolyfill = apply;
+  point("module");
+  addEventListener("load", () => parent.assert(read, `${label}: never read`));
+</script>
